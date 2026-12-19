@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>След прошлого — Историческая VR-экспедиция</title>
+<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#17130e;color:white}
+#panel{
+ position:fixed;z-index:5;top:12px;left:12px;
+ width:min(360px,calc(100% - 24px));padding:15px;
+ background:#17130ee8;border:1px solid #b99660;border-radius:12px
+}
+h1{font-size:23px;color:#e9c58a;margin:0 0 8px}
+h2{font-size:20px;color:#e9c58a}
+p{line-height:1.45}
+button{
+ background:#9b6b32;color:white;border:1px solid #d7ae70;
+ border-radius:7px;padding:10px 14px;margin:4px;
+ font-size:15px;cursor:pointer
+}
+button:hover{background:#bd8845}
+#progress{height:8px;background:#51412d;border-radius:10px;overflow:hidden}
+#bar{height:100%;width:0;background:#e3b66e}
+#message{
+ display:none;position:fixed;z-index:10;inset:0;
+ background:#000b;align-items:center;justify-content:center;padding:15px
+}
+#dialog{
+ width:min(520px,100%);max-height:85vh;overflow:auto;
+ background:#292016;border:1px solid #d1a363;border-radius:14px;
+ padding:22px;text-align:center
+}
+#dialog h2{margin-top:0}
+#status{font-size:14px;color:#e8c99a}
+#help{font-size:13px;color:#ddd;margin-top:10px}
+#crosshair{position:fixed;z-index:4;left:50%;top:50%;
+ transform:translate(-50%,-50%);color:#fff;font-size:20px;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div id="panel">
+ <h1>СЛЕД ПРОШЛОГО</h1>
+ <div id="levelName">Экспедиция 1: Древний Египет</div>
+ <p id="objective">Найди три археологических артефакта.</p>
+ <div id="progress"><div id="bar"></div></div>
+ <p id="status">Найдено: 0 из 3</p>
+ <div id="help">WASD — движение · Мышь — обзор · Клик — осмотреть предмет</div>
+ <button onclick="showHelp()">Инструкция</button>
+ <button onclick="resetProgress()">Начать заново</button>
+</div>
+
+<div id="crosshair">+</div>
+
+<div id="message">
+ <div id="dialog">
+  <h2 id="dialogTitle">Экспедиция</h2>
+  <p id="dialogText"></p>
+  <div id="dialogButtons"></div>
+ </div>
+</div>
+
+<a-scene id="world"
+ background="color:#c5a477"
+ renderer="antialias:true; colorManagement:true"
+ vr-mode-ui="enabled:true">
+
+ <a-assets>
+  <a-mixin id="sand" material="color:#b99a6c;roughness:1"></a-mixin>
+ </a-assets>
+
+ <a-sky id="sky" color="#c9a77b"></a-sky>
+ <a-plane id="ground" rotation="-90 0 0" width="300" height="300"
+          color="#b99a70"></a-plane>
+
+ <a-light type="ambient" color="#fff1d9" intensity="1"></a-light>
+ <a-light type="directional" position="-10 20 5"
+          color="#fff0d0" intensity="1.6"></a-light>
+
+ <a-entity id="architecture"></a-entity>
+ <a-entity id="artifacts"></a-entity>
+
+ <a-entity id="player" position="0 0 8">
+  <a-camera position="0 1.6 0"
+   wasd-controls="acceleration:18"
+   look-controls="pointerLockEnabled:true">
+   <a-cursor color="#ffe0a0" fuse="false"
+    raycaster="objects:.clickable;far:12"></a-cursor>
+  </a-camera>
+ </a-entity>
+
+ <a-entity laser-controls="hand:right"
+  raycaster="objects:.clickable;far:12"></a-entity>
+ <a-entity laser-controls="hand:left"
+  raycaster="objects:.clickable;far:12"></a-entity>
+</a-scene>
+
+<script>
+const expeditions=[
+ {
+  name:"Древний Египет",
+  title:"Тайны песков Египта",
+  description:"Исследуй древний храм, найди предметы прошлого и узнай, как жили египтяне.",
+  sky:"#c9a477",ground:"#b99a6c",
+  artifacts:[
+   ["Папирус","Папирус использовали в Древнем Египте для записи текстов, документов и знаний."],
+   ["Древний сосуд","Керамические сосуды применяли для хранения воды, масла, зерна и других продуктов."],
+   ["Погребальная маска","Маски использовались в погребальных обрядах и помогали сохранять образ умершего."]
+  ],
+  question:"Для чего египтяне использовали папирус?",
+  answers:["Для записи текстов","Для строительства кораблей","Для изготовления оружия"],
+  correct:0
+ },
+ {
+  name:"Древняя Греция",
+  title:"Загадки античных городов",
+  description:"Исследуй греческий храм, найди предметы и познакомься с культурой античности.",
+  sky:"#8ca9b9",ground:"#9c927e",
+  artifacts:[
+   ["Амфора","Амфоры использовали для хранения и перевозки вина, масла и других продуктов."],
+   ["Мраморная колонна","Колонны были важной частью греческой архитектуры и поддерживали здания."],
+   ["Монета","Древние монеты использовались в торговле и отражали историю городов."]
+  ],
+  question:"Как назывался сосуд для хранения и перевозки вина и масла?",
+  answers:["Амфора","Кубок","Кувшин для воды"],
+  correct:0
+ },
+ {
+  name:"Древний Рим",
+  title:"Тайны Римской империи",
+  description:"Изучи римскую архитектуру, найди артефакты и узнай о жизни древних римлян.",
+  sky:"#a9b0a8",ground:"#8c8879",
+  artifacts:[
+   ["Римская монета","Монеты помогают археологам изучать правителей, торговлю и экономику Рима."],
+   ["Фрагмент мозаики","Мозаики украшали полы и стены римских общественных и частных зданий."],
+   ["Керамическая лампа","Масляные лампы использовали для освещения домов и помещений."]
+  ],
+  question:"Для чего римляне строили акведуки?",
+  answers:["Для доставки воды","Для защиты от ветра","Для хранения книг"],
+  correct:0
+ },
+ {
+  name:"Древний Китай",
+  title:"Секреты Поднебесной",
+  description:"Открой древние изобретения и познакомься с культурой и торговлей Китая.",
+  sky:"#9eaaa0",ground:"#9b8d71",
+  artifacts:[
+   ["Фарфоровая чаша","Китайские мастера прославились производством тонкого и прочного фарфора."],
+   ["Свиток","Свитки использовали для записи знаний, историй и важных документов."],
+   ["Компас","Компас стал одним из важных китайских изобретений и помогал ориентироваться."]
+  ],
+  question:"Какое изобретение помогало определять направление?",
+  answers:["Компас","Гончарный круг","Письменный свиток"],
+  correct:0
+ },
+ {
+  name:"Цивилизация майя",
+  title:"Исчезнувший город",
+  description:"Исследуй древний город, познакомься с календарём майя и их научными знаниями.",
+  sky:"#7e9b83",ground:"#687c52",
+  artifacts:[
+   ["Каменная стела","Стелы майя содержали надписи и изображения, посвящённые истории и правителям."],
+   ["Календарная запись","Майя создали сложные календарные системы для измерения времени."],
+   ["Ритуальный сосуд","Керамические сосуды майя украшались узорами и изображениями."]
+  ],
+  question:"Что помогали отслеживать календари майя?",
+  answers:["Время и даты","Глубину океана","Скорость ветра"],
+  correct:0
+ }
+];
+
+let level=Number(localStorage.getItem("pastLevel")||0);
+let found=JSON.parse(localStorage.getItem("pastFound")||"[]");
+let collected=JSON.parse(localStorage.getItem("pastCollected")||"[]");
+let quizPassed=JSON.parse(localStorage.getItem("pastQuiz")||"[]");
+let currentArtifact=null;
+
+const $=id=>document.getElementById(id);
+const scene=$("world");
+const arch=$("architecture");
+const items=$("artifacts");
+
+function entity(tag,attrs,parent){
+ const el=document.createElement(tag);
+ Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));
+ parent.appendChild(el);
+ return el;
+}
+
+function box(parent,x,y,z,w,h,d,color,rotation="0 0 0"){
+ return entity("a-box",{position:`${x} ${y} ${z}`,
+  width:w,height:h,depth:d,rotation,material:`color:${color};roughness:0.9`},parent);
+}
+function column(parent,x,z,color){
+ entity("a-cylinder",{position:`${x} 2 ${z}`,radius:0.42,height:4,
+  segmentsRadial:16,material:`color:${color};roughness:0.9`},parent);
+ entity("a-cylinder",{position:`${x} 4.1 ${z}`,radius:0.58,height:0.25,
+  material:`color:${color}`},parent);
+ entity("a-cylinder",{position:`${x} 0.12 ${z}`,radius:0.58,height:0.24,
+  material:`color:${color}`},parent);
+}
+function pyramid(parent,x,z,size,color){
+ entity("a-cone",{position:`${x} ${size/2} ${z}`,
+  radiusBottom:size*0.75,radiusTop:0,height:size,
+  segmentsRadial:4,rotation:"0 45 0",
+  material:`color:${color};roughness:1`},parent);
+}
+function buildWorld(){
+ arch.innerHTML="";
+ items.innerHTML="";
+ const e=expeditions[level];
+ $("sky").setAttribute("color",e.sky);
+ $("ground").setAttribute("color",e.ground);
+ $("levelName").textContent=`Экспедиция ${level+1}: ${e.name}`;
+ $("objective").textContent=e.description;
+ $("player").setAttribute("position","0 0 8");
+
+ // Древняя архитектура
+ if(level===0){
+  pyramid(arch,-13,-24,13,"#b69a70");
+  pyramid(arch,13,-30,10,"#a88d68");
+  box(arch,0,2,-13,13,4,1,"#a58b68");
+  for(let x=-5;x<=5;x+=5)column(arch,x,-12,"#c0a47c");
+  box(arch,0,4.2,-12,13,0.5,1.5,"#c0a47c");
+ }else if(level===1){
+  box(arch,0,2,-14,16,4,1,"#b7a78d");
+  for(let x=-6;x<=6;x+=3)column(arch,x,-12,"#d0c1a2");
+  box(arch,0,4.2,-12,17,0.5,2,"#d0c1a2");
+  for(let x=-8;x<=8;x+=4){
+   box(arch,x,0.4,-20,3,0.8,3,"#9d927f");
+  }
+ }else if(level===2){
+  box(arch,0,2,-14,18,4,1,"#9c9789");
+  for(let x=-7;x<=7;x+=3.5)column(arch,x,-12,"#c1b9a6");
+  box(arch,0,4.2,-12,19,0.5,2,"#b2aa98");
+  // Арка
+  for(let x=-5;x<=5;x+=10)box(arch,x,2,-20,1,4,1,"#b6ad9b");
+  box(arch,0,4,-20,11,1,1,"#b6ad9b");
+ }else if(level===3){
+  box(arch,0,2,-15,18,4,1,"#a58d6a");
+  for(let x=-7;x<=7;x+=3.5)column(arch,x,-13,"#b99a73");
+  box(arch,0,4.2,-13,19,0.5,2,"#b99a73");
+  for(let x=-12;x<=12;x+=6){
+   entity("a-cone",{position:`${x} 2 -25`,radiusBottom:2,
+    radiusTop:1.5,height:4,material:"color:#526e50"},arch);
+  }
+ }else{
+  pyramid(arch,-12,-23,11,"#7c8460");
+  pyramid(arch,12,-27,9,"#737d5a");
+  box(arch,0,2,-14,14,4,1,"#7c795f");
+  for(let x=-5;x<=5;x+=5)column(arch,x,-12,"#9a906d");
+  box(arch,0,4.2,-12,15,0.5,1.5,"#9a906d");
+ }
+
+ // Дорожка и каменные плиты
+ for(let z=2;z>-25;z-=5){
+  box(arch,0,0.04,z,2.5,0.08,3,"#a99a7c");
+ }
+
+ // Три предмета каждой экспедиции
+ const positions=[[-3,0.7,-5],[3,0.65,-9],[0,0.7,-18]];
+ const colors=["#bd8b42","#98734f","#c4a15b"];
+ const shapes=["a-cylinder","a-box","a-sphere"];
+ e.artifacts.forEach((a,i)=>{
+  const p=positions[i];
+  const obj=entity(shapes[i],{
+   position:`${p[0]} ${p[1]} ${p[2]}`,
+   ...(i===0?{radius:0.5,height:1.1}:{ }),
+   ...(i===1?{width:0.9,height:1.2,depth:0.7}:{}),
+   ...(i===2?{radius:0.55}:{}),
+   material:`color:${colors[i]};metalness:0.15;roughness:0.65`,
+   class:"clickable",
+   "data-index":i
+  },items);
+  obj.addEventListener("click",()=>inspect(i));
+  obj.addEventListener("mouseenter",()=>{
+   obj.setAttribute("scale","1.15 1.15 1.15");
+  });
+  obj.addEventListener("mouseleave",()=>{
+   obj.setAttribute("scale","1 1 1");
+  });
+  // Каменная подставка
+  entity("a-cylinder",{position:`${p[0]} 0.15 ${p[2]}`,
+   radius:0.8,height:0.3,material:"color:#82745e"},items);
+ });
+ updateProgress();
+}
+
+function openDialog(title,text,buttons){
+ $("dialogTitle").textContent=title;
+ $("dialogText").textContent=text;
+ $("dialogButtons").innerHTML="";
+ buttons.forEach(b=>{
+  const btn=document.createElement("button");
+  btn.textContent=b.label;
+  btn.onclick=b.action;
+  $("dialogButtons").appendChild(btn);
+ });
+ $("message").style.display="flex";
+}
+function closeDialog(){$("message").style.display="none"}
+
+function inspect(i){
+ const key=level+"-"+i;
+ currentArtifact=i;
+ if(collected.includes(key)){
+  openDialog(expeditions[level].artifacts[i][0],
+   "Этот артефакт уже найден. "+expeditions[level].artifacts[i][1],
+   [{label:"Закрыть",action:closeDialog}]);
+  return;
+ }
+ const a=expeditions[level].artifacts[i];
+ openDialog("Найден артефакт: "+a[0],a[1],[
+  {label:"Добавить в журнал находок",action:()=>collect(i)},
+  {label:"Закрыть",action:closeDialog}
+ ]);
+}
+function collect(i){
+ const key=level+"-"+i;
+ if(!collected.includes(key))collected.push(key);
+ save();
+ closeDialog();
+ updateProgress();
+ if(found[level]!==true && countFound()===3){
+  found[level]=true;
+  save();
+  setTimeout(startQuiz,350);
+ }
+}
+function countFound(){
+ return expeditions[level].artifacts.filter((a,i)=>
+  collected.includes(level+"-"+i)).length;
+}
+function updateProgress(){
+ const n=countFound();
+ $("status").textContent=`Найдено: ${n} из 3`;
+ $("bar").style.width=(n/3*100)+"%";
+ if(n===3 && quizPassed[level]!==true){
+  $("objective").textContent="Все предметы найдены! Пройди историческую викторину.";
+ }else if(quizPassed[level]){
+  $("objective").textContent="Экспедиция пройдена! Можно отправляться дальше.";
+ }
+}
+function startQuiz(){
+ const e=expeditions[level];
+ openDialog("Историческая викторина",e.question,
+  e.answers.map((a,i)=>({label:a,action:()=>answer(i)})));
+}
+function answer(i){
+ const e=expeditions[level];
+ if(i===e.correct){
+  quizPassed[level]=true;
+  save();
+  if(level===4){
+   openDialog("Поздравляем!",
+    "Ты завершил все пять экспедиций и получил достижение «Великий исследователь прошлого»!",
+    [{label:"Посмотреть результат",action:finishGame}]);
+  }else{
+   openDialog("Правильный ответ!",
+    "Ты успешно завершил экспедицию «"+e.name+"». Следующая цивилизация теперь доступна.",
+    [{label:"Следующая экспедиция",action:nextLevel}]);
+  }
+ }else{
+  openDialog("Попробуй ещё раз",
+   "Ответ неверный. Подумай и попробуй снова.",
+   [{label:"Вернуться к вопросу",action:startQuiz}]);
+ }
+}
+function nextLevel(){
+ level++;
+ save();
+ closeDialog();
+ buildWorld();
+}
+function finishGame(){
+ closeDialog();
+ openDialog("Великий исследователь прошлого",
+  "Поздравляем! Все пять цивилизаций изучены. Твоё путешествие завершено.",
+  [{label:"Начать путешествие заново",action:resetProgress}]);
+}
+function save(){
+ localStorage.setItem("pastLevel",level);
+ localStorage.setItem("pastFound",JSON.stringify(found));
+ localStorage.setItem("pastCollected",JSON.stringify(collected));
+ localStorage.setItem("pastQuiz",JSON.stringify(quizPassed));
+}
+function resetProgress(){
+ level=0;found=[];collected=[];quizPassed=[];
+ save();closeDialog();buildWorld();
+}
+function showHelp(){
+ openDialog("Управление",
+ "На компьютере: WASD — движение, мышь — обзор, наведи курсор на предмет и нажми на него. В VR используй контроллеры и лазерный указатель. Собери три находки и ответь на вопрос.",
+ [{label:"Понятно",action:closeDialog}]);
+}
+buildWorld();
+</script>
+</body>
+</html>
